@@ -1,0 +1,49 @@
+name: ucpro_tv_app
+description: "UCPRO TV — High-performance, security-hardened Flutter wrapper with AES-256-GCM app-locked offline video vault and Wi-Fi P2P sharing."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.9
+
+  # Responsive text & layout scaling (required)
+  flutter_screenutil: ^5.9.3
+
+  # Official high-performance WebView wrapper + platform controllers
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.13.0
+  webview_flutter_wkwebview: ^3.26.0
+
+  # Hardware-accelerated offline video player (ExoPlayer / AVPlayer)
+  video_player: ^2.11.1
+
+  # Security & Cryptography foundations (paired with native AES-256-GCM hardware engine)
+  flutter_secure_storage: ^9.2.4
+  crypto: ^3.0.7
+
+  # Private app-internal storage & resilient streaming downloads
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  dio: ^5.10.0
+  uuid: ^4.6.0
+  cached_network_image: ^3.4.1
+
+  # Offline detection, Wi-Fi P2P & encrypted container sharing/import
+  connectivity_plus: ^6.1.5
+  share_plus: ^10.1.4
+  file_picker: ^8.3.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/app_logo.png

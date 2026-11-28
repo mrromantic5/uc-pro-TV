@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UCPRO TV diagnostics</title>
+<style>body{font:14px system-ui,sans-serif;background:#0a0a0a;color:#eee;margin:0;padding:16px}h1{font-size:18px}button{background:#e50914;color:#fff;border:0;border-radius:6px;padding:10px 16px;font-weight:700;cursor:pointer}table{border-collapse:collapse;width:100%;margin-top:14px}td,th{border-bottom:1px solid #2a2a2a;padding:6px 8px;text-align:left;vertical-align:top;font-size:12px}.ok{color:#4ade80}.bad{color:#f87171}code{color:#aaa;word-break:break-all}</style></head><body>
+<h1>UCPRO TV — endpoint diagnostics</h1><p>Runs every endpoint through this site's <code>/api</code> route. Screenshot the table and send it.</p><button id="go">Run tests</button><table id="t"><tr><th>Test</th><th>Result</th><th>Time</th><th>Details</th></tr></table>
+<script>
+const M='/api/movie/MovieBox-pro', S='/api/Sport/Sport', N='/api/Novel/novel';
+const row=(a)=>{const tr=document.createElement('tr');tr.innerHTML=a.map(x=>`<td>${x}</td>`).join('');document.getElementById('t').append(tr)};
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function runOne(name,u){
+  const t0=performance.now();
+  try{
+    const r=await fetch(u,{headers:{Accept:'application/json'}});
+    const raw=await r.text();
+    let j=null; try{j=JSON.parse(raw)}catch{}
+    const ok=r.ok&&j&&j.success!==false&&(j.ok||j.success!==undefined||name==='ping');
+    const cl=r.headers.get('content-length'),ce=r.headers.get('content-encoding'),ve=r.headers.get('x-vercel-error');
+    row([name,`<b class="${ok?'ok':'bad'}">${ok?'OK':'FAIL'} ${r.status}</b>`,Math.round(performance.now()-t0)+' ms',
+      `<code>${esc((j?(j.error||('keys: '+Object.keys(j.data||j).slice(0,6).join(','))):raw.slice(0,160)))}</code><br><code>${esc(r.headers.get('content-type')||'')} · body ${raw.length} B${cl?' · content-length '+cl:''}${ce?' · enc '+ce:''}${ve?' · x-vercel-error '+ve:''}</code>`]);
+    return j;
+  }catch(e){
+    row([name,'<b class="bad">NETWORK</b>',Math.round(performance.now()-t0)+' ms','<code>'+esc(e.message)+'</code>']);
+    return null;
+  }
+}
+document.getElementById('go').onclick=async()=>{
+  document.querySelectorAll('#t tr:not(:first-child)').forEach(r=>r.remove());
+  await runOne('ping','/api/ping');
+  await runOne('proxy direct','/api/proxy?g=movie&p=MovieBox-pro&action=country');
+  await runOne('movie country',M+'?action=country');
+  await runOne('movie home',M+'?action=home');
+  await runOne('movie trending',M+'?action=trending');
+  await runOne('movie suggest',M+'?action=suggest&keyword=bat');
+  await runOne('movie search',M+'?action=search&keyword=batman&page=1');
+  await runOne('movie filter',M+'?action=filter&genre=Action&year=2025&page=1');
+  const det=await runOne('movie detail',M+'?action=detail&subjectId=1950173900541676320');
+  await runOne('movie recommend',M+'?action=recommend&subjectId=1950173900541676320');
+  await runOne('movie staffrel',M+'?action=staffrel&staffId=1');
+  const dp=det?.data?.subject?.detailPath||'the-dark-knight-I0HXX8FO3k2';
+  await runOne('movie download',M+'?action=download&subjectId=1950173900541676320&detailPath='+encodeURIComponent(dp)+'&se=0&ep=0');
+  await runOne('sport leagues',S+'?action=leagues');
+  const live=await runOne('sport live',S+'?action=live');
+  const matches=await runOne('sport matches',S+'?action=matches&leagueId=0&perPage=5');
+  const mid=live?.data?.matches?.[0]?.id||matches?.data?.matches?.[0]?.id;
+  if(mid){
+    await runOne('sport stream',S+'?action=stream&matchId='+encodeURIComponent(mid));
+    await runOne('sport match-detail','/api/Sport/match-detail?id='+encodeURIComponent(mid));
+  }
+  await runOne('sport news',S+'?action=news');
+  await runOne('sport-feeds','/api/Sport/sport-feeds');
+  await runOne('sport-trend','/api/Sport/sport-trend');
+  const ns=await runOne('novel search',N+'?action=search&query=Harry%20Potter&page=1&perPage=5');
+  await runOne('novel content-list',N+'?action=content-list&opConfId=52&page=1&perPage=5');
+  const nid=ns?.results?.[0]?.novelId;
+  if(nid){
+    await runOne('novel recommend',N+'?action=recommend&novelId='+encodeURIComponent(nid)+'&page=1&perPage=5');
+    const chs=await runOne('novel chapters',N+'?action=chapters&novelId='+encodeURIComponent(nid)+'&order=ASC');
+    const cid=chs?.chapters?.[0]?.chapterId;
+    if(cid) await runOne('novel chapter',N+'?action=chapter&chapterId='+encodeURIComponent(cid));
+  }
+};
+</script></body></html>

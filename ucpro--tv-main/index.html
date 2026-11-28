@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>UCPRO TV — Movies, Live Football &amp; Novels</title>
+  <meta name="description" content="UCPRO TV unifies movies &amp; series, live football and novel reading in one fast platform.">
+  <meta name="theme-color" content="#0A0A0A">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/app-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- fonts never block first paint: system fonts show instantly, Inter swaps in when it arrives -->
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap"></noscript>
+  <link rel="preload" href="assets/app-icon.png" as="image">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <!-- Boot splash: UC glossy emblem -->
+  <div id="splash" aria-hidden="true">
+    <img src="assets/app-icon.png" alt="" width="112" height="112">
+  </div>
+
+  <div id="ambient" aria-hidden="true"><div class="a-img"></div><div class="a-img b"></div></div>
+  <header id="topbar" class="topbar"></header>
+  <main id="main" tabindex="-1"></main>
+  <nav id="bottomnav" class="bottomnav" aria-label="Primary"></nav>
+
+  <div id="layer-modal"></div>
+  <div id="layer-player"></div>
+  <div id="layer-reader"></div>
+  <div id="toasts" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+  <noscript><p style="padding:24px;color:#fff">UCPRO TV needs JavaScript enabled.</p></noscript>
+</body>
+</html>

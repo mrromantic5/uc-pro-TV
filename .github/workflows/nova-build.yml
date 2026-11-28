@@ -1,0 +1,147 @@
+# Added by NOVA X GitHub Builder. Builds the Android app on every push to
+# main and keeps the .aab/.apk as the run's "nova-app" artifact.
+# You can edit or delete this file; NOVA X re-adds it only when "Build app"
+# is switched on.
+name: NOVA Build
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NOVA_APP_NAME: 'ucpro_tv_app'
+      NOVA_SEAL_PUB: 'cea86ede107befe0d20db837cf5f63b4c6663b9264a232a1be8f91af03e78f16'
+      NOVA_KS_B64: ${{ secrets.NOVA_KEYSTORE_B64 }}
+      NOVA_KS_PASS: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+      NOVA_KEY_ALIAS: ${{ secrets.NOVA_KEY_ALIAS }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Get packages
+        working-directory: 'ucpro_tv_app'
+        run: flutter pub get
+
+      - name: Build app bundle (.aab)
+        working-directory: 'ucpro_tv_app'
+        run: flutter build appbundle --release
+
+      - name: Build APK
+        working-directory: 'ucpro_tv_app'
+        run: flutter build apk --release
+      - name: Collect and sign the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p nova-out nova-key
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "Build tools: $BT"
+          # Release outputs only (no intermediates), de-duplicated by content.
+          declare -A SEEN
+          while IFS= read -r f; do
+            h=$(sha256sum "$f" | cut -c1-16)
+            [ -n "${SEEN[$h]:-}" ] && continue
+            SEEN[$h]=1
+            n=$(basename "$f")
+            [ -e "nova-out/$n" ] && n="$(basename "$(dirname "$f")")-$n"
+            cp "$f" "nova-out/$n"
+          done < <(find 'ucpro_tv_app' -type f \( -name '*.aab' -o -name '*.apk' \) -path '*/outputs/*' -not -path '*/intermediates/*' | grep -i 'release' | sort)
+          if [ -z "$(find nova-out -maxdepth 1 -type f \( -name '*.aab' -o -name '*.apk' \) -print -quit)" ]; then
+            echo "::error::The build finished but produced no release .aab or .apk."
+            exit 1
+          fi
+          if [ -z "${NOVA_KS_B64:-}" ]; then
+            echo "First build: creating your upload key (RSA 2048, valid 27 years)."
+            NOVA_PASS=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32)
+            echo "::add-mask::$NOVA_PASS"
+            NOVA_ALIAS=upload
+            keytool -genkeypair -storetype PKCS12 -keystore nova-upload.p12 -alias "$NOVA_ALIAS" -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$NOVA_PASS" -keypass "$NOVA_PASS" -dname "CN=$NOVA_APP_NAME, O=NOVA X Builder" -noprompt
+            NOVA_NEW_KEY=1
+          else
+            echo "$NOVA_KS_B64" | base64 -d > nova-upload.p12
+            NOVA_PASS="$NOVA_KS_PASS"
+            NOVA_ALIAS="${NOVA_KEY_ALIAS:-upload}"
+            NOVA_NEW_KEY=0
+          fi
+          export NOVA_PASS
+          SHA=$(keytool -list -v -keystore nova-upload.p12 -storetype PKCS12 -storepass "$NOVA_PASS" -alias "$NOVA_ALIAS" | sed -n 's/^.*SHA256: //p' | head -1)
+          echo "Upload key SHA-256: $SHA"
+          for f in nova-out/*.apk; do
+            [ -e "$f" ] || continue
+            if "$BT/zipalign" -P 16 -f 4 "$f" aligned.apk 2>/dev/null; then :; else "$BT/zipalign" -p -f 4 "$f" aligned.apk; fi
+            "$BT/apksigner" sign --ks nova-upload.p12 --ks-type PKCS12 --ks-pass env:NOVA_PASS --key-pass env:NOVA_PASS --ks-key-alias "$NOVA_ALIAS" --out "$f" aligned.apk
+            rm -f aligned.apk "$f.idsig"
+            "$BT/apksigner" verify "$f" && echo "Signed $(basename "$f") ✓"
+          done
+          for f in nova-out/*.aab; do
+            [ -e "$f" ] || continue
+            zip -q -d "$f" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.EC' 'META-INF/*.DSA' 'META-INF/MANIFEST.MF' >/dev/null 2>&1 || true
+            jarsigner -keystore nova-upload.p12 -storetype PKCS12 -storepass:env NOVA_PASS -keypass:env NOVA_PASS \
+              -sigalg SHA256withRSA -digestalg SHA-256 "$f" "$NOVA_ALIAS" >/dev/null
+            jarsigner -verify "$f" >/dev/null && echo "Signed $(basename "$f") ✓"
+          done
+          if [ "$NOVA_NEW_KEY" = "1" ]; then
+            python3 -m pip install --quiet --disable-pip-version-check pynacl
+            NOVA_ALIAS="$NOVA_ALIAS" NOVA_SHA="$SHA" python3 - <<'PY'
+          import base64, json, os
+          from nacl.public import PublicKey, SealedBox
+          data = json.dumps({
+              "keystore": base64.b64encode(open("nova-upload.p12", "rb").read()).decode(),
+              "password": os.environ["NOVA_PASS"],
+              "alias": os.environ["NOVA_ALIAS"],
+              "sha256": os.environ["NOVA_SHA"],
+          }).encode()
+          box = SealedBox(PublicKey(bytes.fromhex(os.environ["NOVA_SEAL_PUB"])))
+          open("nova-key/nova-key.sealed", "wb").write(box.encrypt(data))
+          PY
+          fi
+          rm -f nova-upload.p12
+          echo "$SHA" > nova-out/upload-key-sha256.txt
+          {
+            echo "Built by NOVA X GitHub Builder"
+            echo "Repository: $GITHUB_REPOSITORY"
+            echo "Commit:     $GITHUB_SHA"
+            echo "Run:        $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > nova-out/build-info.txt
+          ls -la nova-out
+
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-app
+          path: nova-out/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload the sealed signing key (first build only)
+        if: ${{ hashFiles('nova-key/nova-key.sealed') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-signing-key
+          path: nova-key/
+          retention-days: 1
